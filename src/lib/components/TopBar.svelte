@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ThemeSelector from '$lib/components/ThemeSelector.svelte';
   import type { TournamentRecord } from '$lib/types/tournament';
 
   export let tournament: TournamentRecord;
@@ -23,8 +24,9 @@
   </div>
 
   <div class="meta">
+    <ThemeSelector compact />
     <span class="pill">{tournament.status === 'completed' ? '종료' : '진행중'}</span>
-    <span class="pill">{tournament.settings.bracketSize} 슬롯 트리</span>
+    <span class="pill">{tournament.settings.bracketSize}명 기준</span>
     {#if tournament.settings.includeThirdPlace}
       <span class="pill">3·4위전 포함</span>
     {/if}
@@ -39,6 +41,9 @@
     justify-content: space-between;
     gap: 16px;
     flex-wrap: wrap;
+    background:
+      linear-gradient(180deg, rgba(var(--color-text-primary-rgb), 0.025), transparent 100%),
+      var(--color-header-bg);
   }
 
   .identity {

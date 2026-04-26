@@ -3,6 +3,7 @@
   import { goto } from '$app/navigation';
 
   import SavedTournamentList from '$lib/components/SavedTournamentList.svelte';
+  import ThemeSelector from '$lib/components/ThemeSelector.svelte';
   import TournamentCreateForm from '$lib/components/TournamentCreateForm.svelte';
   import { tournamentStore } from '$lib/stores/tournament';
   import type { CreateTournamentInput } from '$lib/types/tournament';
@@ -37,6 +38,8 @@
         캔버스 위에서 대진표를 직접 렌더링하고, 진행 상태를 로컬에 저장하는 단일 앱입니다.
       </p>
     </div>
+
+    <ThemeSelector />
   </div>
 
   <div class="mode-select panel">
@@ -77,6 +80,10 @@
   }
 
   .hero {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 18px;
     padding: 16px 0 26px;
   }
 
@@ -111,7 +118,7 @@
   }
 
   .mode-select button.selected {
-    background: var(--bg-soft);
+    background: rgba(var(--color-secondary-button-rgb), 0.82);
     border-color: var(--line-strong);
     color: var(--text);
   }
@@ -129,6 +136,10 @@
   @media (max-width: 720px) {
     .entry {
       padding-top: 32px;
+    }
+
+    .hero {
+      display: grid;
     }
 
     .mode-select {

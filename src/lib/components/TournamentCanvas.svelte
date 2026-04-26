@@ -4,13 +4,38 @@
   import Konva from 'konva';
 
   import { buildBracketScene, type BracketScene } from '$lib/konva/BracketRenderer';
+  import type { SlotTone } from '$lib/konva/MatchCardNode';
   import { viewportStore } from '$lib/stores/viewport';
+  import { themeStore } from '$lib/theme/themeStore';
+  import type { ThemePreset } from '$lib/theme/types';
   import type { BracketLayout } from '$lib/types/bracket';
   import type { TournamentRecord, TournamentViewState } from '$lib/types/tournament';
 
   const INTRO_STEP_MS = 130;
   const INTRO_TWEEN_SECONDS = 0.22;
   const INTRO_OFFSET_Y = 10;
+
+  type SlotPaint = {
+    fill: string;
+    stroke: string;
+    text: string;
+    accent: string;
+  };
+
+  type KonvaPalette = {
+    roundLabel: string;
+    cardTitle: string;
+    cardFill: string;
+    cardActiveFill: string;
+    cardStroke: string;
+    cardActiveStroke: string;
+    connectorActive: string;
+    connectorSecondary: string;
+    connectorNeutral: string;
+    noteText: string;
+    hoverStroke: string;
+    slots: Record<SlotTone, SlotPaint>;
+  };
 
   export let tournament: TournamentRecord;
   export let layout: BracketLayout;
@@ -30,6 +55,7 @@
   let initializedTournamentId: string | null = null;
   let suppressCommit = true;
   let lastRenderedScene: BracketScene | null = null;
+  let lastRenderedThemeId: string | null = null;
   let playedIntroTournamentId: string | null = null;
 
   const revealTimers = new Set<number>();
@@ -39,6 +65,78 @@
   const connectorNodesBySourceMatch = new Map<string, Konva.Line[]>();
 
   $: scene = buildBracketScene(tournament.bracket, layout);
+  $: activeTheme = $themeStore;
+
+  function hexToRgbChannels(hex: string): string {
+    const normalized = hex.replace('#', '');
+    const value =
+      normalized.length === 3
+        ? normalized
+            .split('')
+            .map((character) => `${character}${character}`)
+            .join('')
+        : normalized;
+
+    const red = Number.parseInt(value.slice(0, 2), 16);
+    const green = Number.parseInt(value.slice(2, 4), 16);
+    const blue = Number.parseInt(value.slice(4, 6), 16);
+
+    return `${red}, ${green}, ${blue}`;
+  }
+
+  function withAlpha(hex: string, alpha: number): string {
+    return `rgba(${hexToRgbChannels(hex)}, ${alpha})`;
+  }
+
+  function createKonvaPalette(theme: ThemePreset): KonvaPalette {
+    const colors = theme.colors;
+
+    return {
+      roundLabel: withAlpha(colors.textPrimary, 0.78),
+      cardTitle: withAlpha(colors.textPrimary, 0.7),
+      cardFill: colors.bracketCard,
+      cardActiveFill: colors.bracketCardActive,
+      cardStroke: withAlpha(colors.textPrimary, 0.1),
+      cardActiveStroke: withAlpha(colors.winnerAccent, 0.42),
+      connectorActive: withAlpha(colors.bracketLine, 0.76),
+      connectorSecondary: withAlpha(colors.bracketLine, 0.42),
+      connectorNeutral: withAlpha(colors.bracketLine, 0.28),
+      noteText: withAlpha(colors.textSecondary, 0.88),
+      hoverStroke: withAlpha(colors.primaryButton, 0.64),
+      slots: {
+        winner: {
+          fill: withAlpha(colors.bracketCardActive, 0.74),
+          stroke: withAlpha(colors.winnerAccent, 0.5),
+          text: colors.textOnAccent,
+          accent: colors.winnerAccent
+        },
+        loser: {
+          fill: withAlpha(colors.secondaryButton, 0.46),
+          stroke: withAlpha(colors.textSecondary, 0.16),
+          text: withAlpha(colors.textSecondary, 0.84),
+          accent: withAlpha(colors.textSecondary, 0.24)
+        },
+        bye: {
+          fill: withAlpha(colors.secondaryButton, 0.36),
+          stroke: withAlpha(colors.textSecondary, 0.12),
+          text: withAlpha(colors.textSecondary, 0.86),
+          accent: withAlpha(colors.textSecondary, 0.18)
+        },
+        empty: {
+          fill: withAlpha(colors.secondaryButton, 0.24),
+          stroke: withAlpha(colors.textSecondary, 0.08),
+          text: withAlpha(colors.textSecondary, 0.68),
+          accent: withAlpha(colors.textSecondary, 0.12)
+        },
+        normal: {
+          fill: withAlpha(colors.surfaceBackground, 0.74),
+          stroke: withAlpha(colors.textPrimary, 0.1),
+          text: colors.textPrimary,
+          accent: withAlpha(colors.primaryButton, 0.78)
+        }
+      }
+    };
+  }
 
   function scheduleCommit(): void {
     if (suppressCommit) {
@@ -186,11 +284,12 @@
     });
   }
 
-  function renderScene(currentScene: BracketScene): void {
+  function renderScene(currentScene: BracketScene, theme: ThemePreset): void {
     if (!stage || !connectorLayer || !cardLayer || !textLayer) {
       return;
     }
 
+    const palette = createKonvaPalette(theme);
     const labelsLayer = textLayer;
     const linesLayer = connectorLayer;
     const matchesLayer = cardLayer;
@@ -215,7 +314,7 @@
           fontFamily: 'Pretendard, Noto Sans KR, sans-serif',
           fontSize: 14,
           fontStyle: 'bold',
-          fill: 'rgba(214, 221, 228, 0.78)'
+          fill: palette.roundLabel
         })
       );
     });
@@ -229,10 +328,10 @@
         points: connector.points,
         stroke:
           connector.tone === 'active'
-            ? 'rgba(115, 178, 255, 0.56)'
+            ? palette.connectorActive
             : connector.tone === 'secondary'
-              ? 'rgba(255, 255, 255, 0.22)'
-              : 'rgba(255, 255, 255, 0.14)',
+              ? palette.connectorSecondary
+              : palette.connectorNeutral,
         strokeWidth: connector.tone === 'active' ? 2.4 : 1.6,
         dash: connector.dashed ? [6, 6] : undefined,
         lineCap: 'round',
@@ -260,7 +359,7 @@
       cardNodes.set(card.id, group);
       cardOriginY.set(card.id, card.y);
 
-      if (card.classification !== 'standard') {
+      if (card.classification !== 'standard' || card.title.startsWith('매치')) {
         group.add(
           new Konva.Text({
             x: 2,
@@ -269,7 +368,7 @@
             text: card.title,
             fontSize: 12,
             fontFamily: 'Pretendard, Noto Sans KR, sans-serif',
-            fill: 'rgba(214, 221, 228, 0.7)'
+            fill: palette.cardTitle
           })
         );
       }
@@ -280,13 +379,13 @@
           y: 0,
           width: card.width,
           height: card.height,
-          fill: 'rgba(20, 27, 35, 0.98)',
-          stroke: card.completed ? 'rgba(115, 178, 255, 0.34)' : 'rgba(255, 255, 255, 0.08)',
+          fill: card.completed ? palette.cardActiveFill : palette.cardFill,
+          stroke: card.completed ? palette.cardActiveStroke : palette.cardStroke,
           strokeWidth: 1,
           cornerRadius: 18,
           shadowBlur: 24,
           shadowOpacity: 0.12,
-          shadowColor: '#000'
+          shadowColor: theme.colors.pageBackground
         })
       );
 
@@ -296,38 +395,7 @@
           y: slot.y - card.y
         });
 
-        const toneMap = {
-          winner: {
-            fill: 'rgba(130, 212, 163, 0.14)',
-            stroke: 'rgba(130, 212, 163, 0.42)',
-            text: '#edf7f0',
-            accent: 'rgba(130, 212, 163, 0.92)'
-          },
-          loser: {
-            fill: 'rgba(255, 255, 255, 0.035)',
-            stroke: 'rgba(255, 255, 255, 0.08)',
-            text: 'rgba(177, 186, 197, 0.82)',
-            accent: 'rgba(255, 255, 255, 0.18)'
-          },
-          bye: {
-            fill: 'rgba(255, 255, 255, 0.03)',
-            stroke: 'rgba(255, 255, 255, 0.06)',
-            text: 'rgba(137, 146, 158, 0.86)',
-            accent: 'rgba(255, 255, 255, 0.12)'
-          },
-          empty: {
-            fill: 'rgba(255, 255, 255, 0.02)',
-            stroke: 'rgba(255, 255, 255, 0.04)',
-            text: 'rgba(112, 122, 134, 0.72)',
-            accent: 'rgba(255, 255, 255, 0.08)'
-          },
-          normal: {
-            fill: 'rgba(255, 255, 255, 0.06)',
-            stroke: 'rgba(255, 255, 255, 0.08)',
-            text: '#edf1f5',
-            accent: 'rgba(115, 178, 255, 0.72)'
-          }
-        }[slot.tone];
+        const toneMap = palette.slots[slot.tone];
 
         const slotRect = new Konva.Rect({
           width: slot.width,
@@ -373,7 +441,7 @@
               align: 'right',
               fontSize: 11,
               fontFamily: 'Pretendard, Noto Sans KR, sans-serif',
-              fill: 'rgba(137, 146, 158, 0.88)'
+              fill: palette.noteText
             })
           );
         }
@@ -381,7 +449,7 @@
         if (slot.clickable && slot.participantId) {
           slotGroup.on('mouseenter', () => {
             document.body.style.cursor = 'pointer';
-            slotRect.stroke('rgba(115, 178, 255, 0.48)');
+            slotRect.stroke(palette.hoverStroke);
             cardLayer?.batchDraw();
           });
 
@@ -493,9 +561,10 @@
     document.body.style.cursor = 'default';
   });
 
-  $: if (stage && scene !== lastRenderedScene) {
-    renderScene(scene);
+  $: if (stage && (scene !== lastRenderedScene || activeTheme.id !== lastRenderedThemeId)) {
+    renderScene(scene, activeTheme);
     lastRenderedScene = scene;
+    lastRenderedThemeId = activeTheme.id;
 
     if (initializedTournamentId !== tournament.id) {
       applyInitialView();
@@ -514,7 +583,7 @@
     border-radius: 24px;
     overflow: hidden;
     background:
-      linear-gradient(180deg, rgba(255, 255, 255, 0.015), rgba(255, 255, 255, 0) 24%),
-      #0b1016;
+      linear-gradient(180deg, rgba(var(--color-text-primary-rgb), 0.018), rgba(var(--color-text-primary-rgb), 0) 24%),
+      var(--color-canvas-bg);
   }
 </style>

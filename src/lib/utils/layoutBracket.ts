@@ -3,6 +3,7 @@ import type {
   LayoutConnector,
   LayoutMatchCard,
   LayoutRoundLabel,
+  MatchSource,
   ResolvedBracket
 } from '$lib/types/bracket';
 import {
@@ -26,6 +27,8 @@ const BASE_STEP = 132;
 const LEFT_MARGIN = 72;
 const TOP_MARGIN = 116;
 const LABEL_Y = 52;
+const SEED_STEP = BASE_STEP / 2;
+const FIRST_SEED_CENTER_Y = TOP_MARGIN + CARD_HEIGHT / 2 - SEED_STEP / 2;
 const THIRD_PLACE_TO_FINAL_GAP = 18;
 const THIRD_PLACE_ENTRY_SPINE_GAP = 28;
 const THIRD_PLACE_BRANCH_OFFSET = 24;
@@ -34,7 +37,7 @@ const THIRD_PLACE_CENTER_BIAS_MAX = 72;
 const THIRD_PLACE_LABEL_OFFSET = 30;
 const AUTO_ADVANCE_ENTRY = Math.max(40, Math.round(COLUMN_MARGIN * 0.72));
 
-function createCard(columnIndex: number, order: number, bracket: 'main' | 'third-place'): LayoutMatchCard {
+function createCard(columnIndex: number, centerY: number, bracket: 'main' | 'third-place'): LayoutMatchCard {
   const x = bracket === 'main' ? LEFT_MARGIN + columnIndex * ROUND_COLUMN_WIDTH : LEFT_MARGIN;
 
   if (bracket === 'third-place') {
@@ -65,11 +68,6 @@ function createCard(columnIndex: number, order: number, bracket: 'main' | 'third
     };
   }
 
-  const centerY =
-    TOP_MARGIN +
-    ((Math.pow(2, columnIndex) - 1) * BASE_STEP) / 2 +
-    order * BASE_STEP * Math.pow(2, columnIndex) +
-    CARD_HEIGHT / 2;
   const y = centerY - CARD_HEIGHT / 2;
 
   return {
@@ -193,6 +191,42 @@ function createThirdPlaceConnector(
   };
 }
 
+function getSeedCenterY(seedIndex: number): number {
+  return FIRST_SEED_CENTER_Y + seedIndex * SEED_STEP;
+}
+
+function createSourceCenterResolver(bracket: ResolvedBracket) {
+  const centerCache = new Map<string, number>();
+
+  function getSourceCenterY(source: MatchSource): number {
+    if (source.type === 'seed') {
+      return getSeedCenterY(source.seedIndex);
+    }
+
+    return getMatchCenterY(source.matchId);
+  }
+
+  function getMatchCenterY(matchId: string): number {
+    const cached = centerCache.get(matchId);
+    if (cached !== undefined) {
+      return cached;
+    }
+
+    const match = bracket.matches[matchId];
+    if (!match) {
+      return TOP_MARGIN + CARD_HEIGHT / 2;
+    }
+
+    const centerY = (getSourceCenterY(match.slots[0].source) + getSourceCenterY(match.slots[1].source)) / 2;
+    centerCache.set(matchId, centerY);
+    return centerY;
+  }
+
+  return {
+    getMatchCenterY
+  };
+}
+
 export function layoutBracket(bracket: ResolvedBracket): BracketLayout {
   const cached = cache.get(bracket);
   if (cached) {
@@ -204,6 +238,7 @@ export function layoutBracket(bracket: ResolvedBracket): BracketLayout {
   const roundLabels: LayoutRoundLabel[] = [];
   const visibleMainRounds = getVisibleMainRounds(bracket);
   const visibleMainColumnIndex = new Map<number, number>();
+  const sourceCenterResolver = createSourceCenterResolver(bracket);
 
   visibleMainRounds.forEach((round, columnIndex) => {
     visibleMainColumnIndex.set(round.roundIndex, columnIndex);
@@ -228,8 +263,8 @@ export function layoutBracket(bracket: ResolvedBracket): BracketLayout {
       y: LABEL_Y
     });
 
-    renderedMatchIds.forEach((matchId, renderedOrder) => {
-      const card = createCard(columnIndex, renderedOrder, 'main');
+    renderedMatchIds.forEach((matchId) => {
+      const card = createCard(columnIndex, sourceCenterResolver.getMatchCenterY(matchId), 'main');
       cards[matchId] = { ...card, id: matchId };
     });
   });

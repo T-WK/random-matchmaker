@@ -69,8 +69,8 @@
     display: grid;
     place-items: center;
     background:
-      radial-gradient(circle at center, rgba(130, 212, 163, 0.11), transparent 32%),
-      rgba(8, 10, 14, 0.82);
+      radial-gradient(circle at center, rgba(var(--color-winner-accent-rgb), 0.13), transparent 32%),
+      rgba(var(--color-winner-overlay-bg-rgb), 0.86);
     backdrop-filter: blur(12px);
     z-index: 20;
   }
@@ -99,7 +99,8 @@
     margin: 0;
     font-size: clamp(2.8rem, 8vw, 5.4rem);
     letter-spacing: -0.05em;
-    color: #effaf3;
+    color: var(--color-text-on-accent);
+    text-shadow: 0 0 28px rgba(var(--color-winner-accent-rgb), 0.18);
   }
 
   .prompt {
@@ -121,18 +122,18 @@
     height: 18px;
     border-radius: 999px;
     opacity: 0.75;
-    background: rgba(220, 233, 249, 0.7);
+    background: rgba(var(--color-text-on-accent-rgb), 0.7);
     transform: translateX(var(--x));
     animation: drop 1600ms ease-in infinite;
     animation-delay: var(--delay);
   }
 
   .confetti span:nth-child(3n) {
-    background: rgba(130, 212, 163, 0.68);
+    background: rgba(var(--color-winner-accent-rgb), 0.68);
   }
 
   .confetti span:nth-child(4n) {
-    background: rgba(115, 178, 255, 0.68);
+    background: rgba(var(--color-primary-button-rgb), 0.68);
   }
 
   @keyframes drop {

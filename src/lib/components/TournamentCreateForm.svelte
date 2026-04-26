@@ -28,7 +28,7 @@
 
   $: participants = parseParticipants(participantText);
   $: requestedSlots = Math.max(2, mode === 'preset' ? presetValue : customSlots);
-  $: thirdPlaceSupported = supportsThirdPlace(requestedSlots);
+  $: thirdPlaceSupported = supportsThirdPlace(participants.length);
   $: if (!thirdPlaceSupported) {
     includeThirdPlace = false;
   }
@@ -155,7 +155,7 @@
             <p class="muted">
               {thirdPlaceSupported
                 ? '준결승 패자끼리 3·4위전을 추가합니다.'
-                : '슬롯 수가 4 미만이면 3·4위전을 만들 수 없습니다.'}
+                : '참가자가 4명 미만이면 3·4위전을 만들 수 없습니다.'}
             </p>
           </div>
           <label class="toggle">
@@ -181,7 +181,8 @@
 
         <div class="summary">
           <span>입력된 참가자 {participants.length}명</span>
-          <span>브래킷 슬롯 {requestedSlots}개</span>
+          <span>허용 슬롯 {requestedSlots}개</span>
+          <span>대진 기준 {Math.max(2, participants.length)}명</span>
           <span>{participants.length > requestedSlots ? '슬롯이 부족합니다' : '생성 가능'}</span>
         </div>
       </section>
@@ -233,7 +234,7 @@
     padding: 18px;
     border-radius: 18px;
     border: 1px solid var(--line);
-    background: rgba(255, 255, 255, 0.02);
+    background: rgba(var(--color-secondary-button-rgb), 0.22);
   }
 
   .section-block h3 {
@@ -245,7 +246,7 @@
     display: inline-grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
-    background: rgba(255, 255, 255, 0.03);
+    background: rgba(var(--color-page-bg-rgb), 0.22);
     border-radius: 14px;
     padding: 6px;
   }
@@ -265,7 +266,7 @@
 
   .mode-button.active,
   .preset-button.selected {
-    background: var(--bg-soft);
+    background: rgba(var(--color-secondary-button-rgb), 0.82);
     border-color: var(--line-strong);
     color: var(--text);
   }
@@ -304,7 +305,7 @@
     width: 100%;
     border-radius: 999px;
     border: 1px solid var(--line);
-    background: rgba(255, 255, 255, 0.05);
+    background: rgba(var(--color-secondary-button-rgb), 0.6);
     transition: background-color 160ms ease;
   }
 
@@ -316,12 +317,12 @@
     width: 22px;
     height: 22px;
     border-radius: 50%;
-    background: #eff4fb;
+    background: var(--color-text-on-accent);
     transition: transform 160ms ease;
   }
 
   .toggle input:checked + span {
-    background: rgba(115, 178, 255, 0.22);
+    background: rgba(var(--color-primary-button-rgb), 0.42);
   }
 
   .toggle input:checked + span::after {
@@ -339,7 +340,7 @@
 
   .error {
     margin: 18px 0 0;
-    color: #f4a6a6;
+    color: var(--danger);
   }
 
   @media (max-width: 720px) {

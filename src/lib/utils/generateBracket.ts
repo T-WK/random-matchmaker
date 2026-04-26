@@ -29,6 +29,10 @@ export function nextPowerOfTwo(value: number): number {
   return size;
 }
 
+export function isPowerOfTwo(value: number): boolean {
+  return value >= 2 && Number.isInteger(value) && (value & (value - 1)) === 0;
+}
+
 function createParticipant(name: string): Participant {
   return {
     id: `participant-${nanoid(10)}`,
@@ -60,7 +64,11 @@ function createMatchLabel(size: number, order: number, classification: MatchClas
   return `${createRoundTitle(size)} ${order + 1}경기`;
 }
 
-function createStructure(size: number, requestedSlots: number, includeThirdPlace: boolean): BracketStructure {
+function createPowerOfTwoStructure(
+  size: number,
+  requestedSlots: number,
+  includeThirdPlace: boolean
+): BracketStructure {
   const roundCount = Math.log2(size);
   const rounds: BracketStructureRound[] = [];
   const matches: Record<string, BracketStructureMatch> = {};
@@ -166,14 +174,232 @@ function createStructure(size: number, requestedSlots: number, includeThirdPlace
   };
 }
 
-function createSeeding(participants: Participant[], requestedSlots: number, bracketSize: number): SeedSlot[] {
+interface BalancedBuildResult {
+  source: MatchSource;
+  height: number;
+}
+
+interface BalancedMatchMeta {
+  startSeedIndex: number;
+  seedCount: number;
+}
+
+function splitParticipantCount(count: number): [number, number] {
+  if (count === 2) {
+    return [1, 1];
+  }
+
+  if (count === 3) {
+    return [2, 1];
+  }
+
+  const leftCount = Math.floor(count / 2);
+  return [leftCount, count - leftCount];
+}
+
+function createBalancedRoundTitle(
+  roundIndex: number,
+  matchIds: string[],
+  matches: Record<string, BracketStructureMatch>
+): string {
+  if (matchIds.every((matchId) => matches[matchId].classification === 'final')) {
+    return '결승';
+  }
+
+  if (matchIds.every((matchId) => matches[matchId].classification === 'semifinal')) {
+    return '준결승';
+  }
+
+  return `${roundIndex + 1}라운드`;
+}
+
+function createBalancedStructure(
+  size: number,
+  requestedSlots: number,
+  includeThirdPlace: boolean
+): BracketStructure {
+  const matches: Record<string, BracketStructureMatch> = {};
+  const matchMeta = new Map<string, BalancedMatchMeta>();
+  let matchSequence = 0;
+
+  function buildSubtree(startSeedIndex: number, seedCount: number): BalancedBuildResult {
+    if (seedCount === 1) {
+      return {
+        source: { type: 'seed', seedIndex: startSeedIndex },
+        height: 0
+      };
+    }
+
+    const [leftCount, rightCount] = splitParticipantCount(seedCount);
+    const left = buildSubtree(startSeedIndex, leftCount);
+    const right = buildSubtree(startSeedIndex + leftCount, rightCount);
+    const id = `main-m${matchSequence}`;
+    const height = Math.max(left.height, right.height) + 1;
+
+    matchSequence += 1;
+
+    matches[id] = {
+      id,
+      bracket: 'main',
+      roundIndex: height - 1,
+      order: 0,
+      label: '',
+      classification: 'standard',
+      sources: [left.source, right.source]
+    };
+    matchMeta.set(id, {
+      startSeedIndex,
+      seedCount
+    });
+
+    if (left.source.type === 'winner') {
+      matches[left.source.matchId].next = {
+        matchId: id,
+        slotIndex: 0
+      };
+    }
+
+    if (right.source.type === 'winner') {
+      matches[right.source.matchId].next = {
+        matchId: id,
+        slotIndex: 1
+      };
+    }
+
+    return {
+      source: { type: 'winner', matchId: id },
+      height
+    };
+  }
+
+  const root = buildSubtree(0, size);
+
+  if (root.source.type !== 'winner') {
+    throw new Error('토너먼트 브래킷은 최소 2명 이상이어야 합니다.');
+  }
+
+  const finalMatchId = root.source.matchId;
+  const finalMatch = matches[finalMatchId];
+  const semifinalMatchIds = finalMatch.sources
+    .filter((source): source is { type: 'winner'; matchId: string } => source.type === 'winner')
+    .map((source) => source.matchId);
+  const sortedSemifinalMatchIds = [...semifinalMatchIds].sort(
+    (left, right) =>
+      (matchMeta.get(left)?.startSeedIndex ?? 0) - (matchMeta.get(right)?.startSeedIndex ?? 0)
+  );
+  const semifinalOrder = new Map(sortedSemifinalMatchIds.map((matchId, index) => [matchId, index]));
+
+  finalMatch.classification = 'final';
+  sortedSemifinalMatchIds.forEach((matchId) => {
+    matches[matchId].classification = 'semifinal';
+  });
+
+  const roundEntries = new Map<number, BracketStructureMatch[]>();
+
+  Object.values(matches).forEach((match) => {
+    const entries = roundEntries.get(match.roundIndex) ?? [];
+    entries.push(match);
+    roundEntries.set(match.roundIndex, entries);
+  });
+
+  const standardMatchOrder = new Map<string, number>();
+  let standardMatchCount = 0;
+  const rounds: BracketStructureRound[] = [...roundEntries.entries()]
+    .sort(([leftRoundIndex], [rightRoundIndex]) => leftRoundIndex - rightRoundIndex)
+    .map(([roundIndex, entries]) => {
+      const orderedEntries = entries.sort((left, right) => {
+        const leftMeta = matchMeta.get(left.id);
+        const rightMeta = matchMeta.get(right.id);
+        return (leftMeta?.startSeedIndex ?? 0) - (rightMeta?.startSeedIndex ?? 0);
+      });
+
+      orderedEntries.forEach((match, order) => {
+        match.order = order;
+
+        if (match.classification === 'standard') {
+          standardMatchCount += 1;
+          standardMatchOrder.set(match.id, standardMatchCount);
+        }
+      });
+
+      const matchIds = orderedEntries.map((match) => match.id);
+
+      return {
+        id: `round-main-${roundIndex}`,
+        bracket: 'main',
+        roundIndex,
+        title: createBalancedRoundTitle(roundIndex, matchIds, matches),
+        matchIds
+      };
+    });
+
+  Object.values(matches).forEach((match) => {
+    if (match.classification === 'final') {
+      match.label = '결승전';
+      return;
+    }
+
+    if (match.classification === 'semifinal') {
+      match.label = `준결승 ${(semifinalOrder.get(match.id) ?? match.order) + 1}`;
+      return;
+    }
+
+    match.label = `매치${standardMatchOrder.get(match.id) ?? match.order + 1}`;
+  });
+
+  const thirdPlaceEnabled =
+    includeThirdPlace && supportsThirdPlace(size) && sortedSemifinalMatchIds.length === 2;
+  let thirdPlaceMatchId: string | undefined;
+
+  if (thirdPlaceEnabled) {
+    thirdPlaceMatchId = 'third-place-match';
+    matches[thirdPlaceMatchId] = {
+      id: thirdPlaceMatchId,
+      bracket: 'third-place',
+      roundIndex: 0,
+      order: 0,
+      label: '3·4위전',
+      classification: 'third-place',
+      sources: [
+        { type: 'loser', matchId: sortedSemifinalMatchIds[0] },
+        { type: 'loser', matchId: sortedSemifinalMatchIds[1] }
+      ]
+    };
+
+    rounds.push({
+      id: 'round-third-place',
+      bracket: 'third-place',
+      roundIndex: 0,
+      title: '3·4위전',
+      matchIds: [thirdPlaceMatchId]
+    });
+  }
+
+  return {
+    size,
+    requestedSlots,
+    rounds,
+    matches,
+    finalMatchId,
+    semifinalMatchIds: sortedSemifinalMatchIds,
+    thirdPlaceMatchId
+  };
+}
+
+function createStructure(size: number, requestedSlots: number, includeThirdPlace: boolean): BracketStructure {
+  return isPowerOfTwo(size)
+    ? createPowerOfTwoStructure(size, requestedSlots, includeThirdPlace)
+    : createBalancedStructure(size, requestedSlots, includeThirdPlace);
+}
+
+function createSeeding(participants: Participant[], bracketSize: number): SeedSlot[] {
   return Array.from({ length: bracketSize }, (_, seedIndex) => {
-    const participant = seedIndex < requestedSlots ? participants[seedIndex] ?? null : null;
+    const participant = participants[seedIndex] ?? null;
 
     return {
       seedIndex,
       participantId: participant?.id ?? null,
-      isStructuralBye: seedIndex >= requestedSlots
+      isStructuralBye: participant === null
     };
   });
 }
@@ -330,14 +556,10 @@ function resolveBracketState(
 
 export function buildTournamentRecord(input: CreateTournamentInput): TournamentRecord {
   const requestedSlots = Math.max(2, input.settings.requestedSlots);
-  const bracketSize = nextPowerOfTwo(requestedSlots);
   const participants = input.participants.map(createParticipant);
-  const structure = createStructure(
-    bracketSize,
-    requestedSlots,
-    input.settings.includeThirdPlace
-  );
-  const seeding = createSeeding(participants, requestedSlots, bracketSize);
+  const bracketSize = Math.max(2, participants.length);
+  const structure = createStructure(bracketSize, requestedSlots, input.settings.includeThirdPlace);
+  const seeding = createSeeding(participants, bracketSize);
   const { bracket } = resolveBracketState(structure, participants, seeding, {});
   const finalWinner = bracket.matches[structure.finalMatchId].winnerParticipantId;
   const now = new Date().toISOString();
@@ -356,7 +578,7 @@ export function buildTournamentRecord(input: CreateTournamentInput): TournamentR
       requestedSlots,
       bracketSize,
       presetLabel: input.settings.presetLabel,
-      includeThirdPlace: input.settings.includeThirdPlace && supportsThirdPlace(bracketSize)
+      includeThirdPlace: Boolean(structure.thirdPlaceMatchId)
     },
     seeding,
     structure,
